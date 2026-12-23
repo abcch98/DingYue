@@ -1,0 +1,37 @@
+name: Publish Release IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Completed build-ipa run ID"
+        required: true
+        default: "51360823598"
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download built IPA from build run
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p dist
+          gh run download "${{ inputs.run_id }}" -R "${{ github.repository }}" -n DingYue-unsigned-ipa -D dist
+          ls -lh dist
+
+      - name: Upload IPA to GitHub Release v1.0.0
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view v1.0.0 -R "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload v1.0.0 dist/DingYue-unsigned.ipa -R "${{ github.repository }}" --clobber
+          else
+            gh release create v1.0.0 dist/DingYue-unsigned.ipa -R "${{ github.repository }}" \
+              --title "订阅 v1.0.0 (苹果自签版)" \
+              --notes "「订阅」苹果液态玻璃风格原生 iOS App（未签名 .ipa），可直接下载并用 AltStore / SideStore / Sideloadly / 轻松签 / 全能签 / TrollStore 自签安装。"
+          fi
