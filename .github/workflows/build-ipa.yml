@@ -53,14 +53,17 @@ jobs:
           path: DingYue-unsigned.ipa
           retention-days: 30
 
-      - name: Attach IPA to GitHub Release v1.0.0
+      - name: Attach IPA to GitHub Release v1.1.0
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if gh release view v1.0.0 >/dev/null 2>&1; then
-            gh release upload v1.0.0 DingYue-unsigned.ipa --clobber
+          if gh release view v1.1.0 >/dev/null 2>&1; then
+            gh release upload v1.1.0 DingYue-unsigned.ipa --clobber
           else
-            gh release create v1.0.0 DingYue-unsigned.ipa \
-              --title "订阅 v1.0.0 (苹果自签版)" \
-              --notes "「订阅」苹果液态玻璃风格原生 iOS App（未签名 .ipa），可直接下载并用 AltStore / SideStore / Sideloadly / 轻松签 / 全能签 / TrollStore 自签安装。"
+            gh release create v1.1.0 DingYue-unsigned.ipa \
+              --title "订阅 v1.1.0 (苹果自签版)" \
+              --notes "更新内容：
+          1. 新增 App Store 国区 / 港区 / 台区 / 美区四区并发官方图标自动匹配（防山寨、输入实时预览、新增或改名保存自动匹配，iCloud+ 等未匹配项保留字母图标）
+          2. 首页第一屏新增「未来 7 天内扣费」卡片
+          3. 修复 LiveContainer 通知权限点击无响应问题，新增 LiveContainer 配置提示与一键导入苹果系统日历提醒 (.ics)"
           fi

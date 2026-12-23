@@ -104,9 +104,66 @@ struct Subscription: Identifiable, Codable, Equatable {
     var category: SubscriptionCategory = .media
     var colorHex: String = "#007AFF"
     var badge: String = ""
+    var iconURL: String? = nil
+    var useLetterIcon: Bool = false
     var note: String = ""
     var isActive: Bool = true
     var remindEnabled: Bool = true
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, price, currency, cycle, billingDate, category
+        case colorHex, badge, iconURL, useLetterIcon, note, isActive, remindEnabled
+    }
+
+    init(
+        id: UUID = UUID(),
+        name: String,
+        price: Double,
+        currency: SubscriptionCurrency = .cny,
+        cycle: BillingCycle = .monthly,
+        billingDate: Date,
+        category: SubscriptionCategory = .media,
+        colorHex: String = "#007AFF",
+        badge: String = "",
+        iconURL: String? = nil,
+        useLetterIcon: Bool = false,
+        note: String = "",
+        isActive: Bool = true,
+        remindEnabled: Bool = true
+    ) {
+        self.id = id
+        self.name = name
+        self.price = price
+        self.currency = currency
+        self.cycle = cycle
+        self.billingDate = billingDate
+        self.category = category
+        self.colorHex = colorHex
+        self.badge = badge
+        self.iconURL = iconURL
+        self.useLetterIcon = useLetterIcon
+        self.note = note
+        self.isActive = isActive
+        self.remindEnabled = remindEnabled
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        name = try c.decode(String.self, forKey: .name)
+        price = try c.decode(Double.self, forKey: .price)
+        currency = try c.decodeIfPresent(SubscriptionCurrency.self, forKey: .currency) ?? .cny
+        cycle = try c.decodeIfPresent(BillingCycle.self, forKey: .cycle) ?? .monthly
+        billingDate = try c.decode(Date.self, forKey: .billingDate)
+        category = try c.decodeIfPresent(SubscriptionCategory.self, forKey: .category) ?? .other
+        colorHex = try c.decodeIfPresent(String.self, forKey: .colorHex) ?? "#007AFF"
+        badge = try c.decodeIfPresent(String.self, forKey: .badge) ?? ""
+        iconURL = try c.decodeIfPresent(String.self, forKey: .iconURL)
+        useLetterIcon = try c.decodeIfPresent(Bool.self, forKey: .useLetterIcon) ?? false
+        note = try c.decodeIfPresent(String.self, forKey: .note) ?? ""
+        isActive = try c.decodeIfPresent(Bool.self, forKey: .isActive) ?? true
+        remindEnabled = try c.decodeIfPresent(Bool.self, forKey: .remindEnabled) ?? true
+    }
 
     var amountCNY: Double {
         price * currency.rateToCNY

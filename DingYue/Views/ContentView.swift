@@ -22,11 +22,9 @@ struct ContentView: View {
                 VStack(spacing: 16) {
                     headerBar
 
-                    if !store.dueSoonAlerts.isEmpty {
-                        dueSoonStrip
-                    }
-
                     heroTotalsGrid
+
+                    upcomingSevenDaysCard
 
                     monthlyDistributionCard
 
@@ -84,8 +82,8 @@ struct ContentView: View {
                         .frame(width: 40, height: 40)
                         .liquidGlassCapsule()
 
-                    if !store.dueSoonAlerts.isEmpty {
-                        Text("\(store.dueSoonAlerts.count)")
+                    if !upcomingSevenDaysAll.isEmpty {
+                        Text("\(upcomingSevenDaysAll.count)")
                             .font(.system(size: 11, weight: .bold))
                             .foregroundStyle(.white)
                             .padding(.horizontal, 5)
@@ -117,59 +115,120 @@ struct ContentView: View {
         }
     }
 
-    // MARK: - Upcoming Billing Reminder Strip (Day 0 / Day 1 / Day 3)
-    private var dueSoonStrip: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                HStack(spacing: 6) {
+    // MARK: - First-Screen Next 7 Days Billing Card
+    private var upcomingSevenDaysAll: [(subscription: Subscription, daysLeft: Int)] {
+        store.activeSubscriptions.compactMap { sub in
+            let days = sub.daysUntilNextBilling()
+            return (days >= 0 && days <= 7) ? (sub, days) : nil
+        }
+        .sorted { lhs, rhs in
+            if lhs.daysLeft != rhs.daysLeft { return lhs.daysLeft < rhs.daysLeft }
+            return lhs.subscription.amountCNY > rhs.subscription.amountCNY
+        }
+    }
+
+    private var upcomingSevenDaysCard: some View {
+        let items = upcomingSevenDaysAll
+        let total7dCNY = items.reduce(0.0) { $0 + $1.subscription.amountCNY }
+        let cal = Calendar.current
+
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center) {
+                HStack(spacing: 7) {
                     Circle()
-                        .fill(Color.red)
-                        .frame(width: 7, height: 7)
-                    Text("即将扣费提醒")
-                        .font(.caption.weight(.semibold))
+                        .fill(items.isEmpty ? Color.green : (items.contains(where: { $0.daysLeft == 0 }) ? Color.red : Color.orange))
+                        .frame(width: 8, height: 8)
+                    Text("未来 7 天内扣费")
+                        .font(.subheadline.weight(.semibold))
+                    if !items.isEmpty {
+                        Text("\(items.count) 个 App")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 Spacer()
-                Button("提醒设置") {
-                    showingReminderSheet = true
+                if !items.isEmpty {
+                    Text("合计 ¥\(String(format: "%.2f", total7dCNY))")
+                        .font(.caption.weight(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(Color(hex: "#007AFF"))
+                } else {
+                    Button("提醒设置") {
+                        showingReminderSheet = true
+                    }
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Color(hex: "#007AFF"))
                 }
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(Color(hex: "#007AFF"))
             }
 
-            ScrollView(.horizontal, showsIndicators: false) {
+            if items.isEmpty {
                 HStack(spacing: 8) {
-                    ForEach(store.dueSoonAlerts, id: \.subscription.id) { item in
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(.green)
+                    Text("未来 7 天内没有即将扣费的订阅")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 2)
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(Array(items.enumerated()), id: \.element.subscription.id) { index, item in
+                        let nextDate = item.subscription.nextBillingDate(calendar: cal)
+                        let dateStr = "\(cal.component(.month, from: nextDate))月\(cal.component(.day, from: nextDate))日"
+                        let tagText = item.daysLeft == 0 ? "今天扣费" : (item.daysLeft == 1 ? "明天扣费" : "\(item.daysLeft)天后")
+
                         Button {
                             editingSubscription = item.subscription
                         } label: {
-                            HStack(spacing: 6) {
-                                Text(item.daysLeft == 0 ? "今天扣费" : (item.daysLeft == 1 ? "明天扣费" : "3天后"))
-                                    .font(.caption2.weight(.semibold))
-                                    .foregroundStyle(countdownColor(item.daysLeft))
-                                    .padding(.horizontal, 7)
-                                    .padding(.vertical, 3)
-                                    .background(countdownColor(item.daysLeft).opacity(0.15), in: Capsule())
+                            HStack(spacing: 11) {
+                                SubscriptionIconView(
+                                    iconURL: item.subscription.useLetterIcon ? nil : item.subscription.iconURL,
+                                    fallbackText: item.subscription.displayBadge,
+                                    fallbackColorHex: item.subscription.colorHex,
+                                    size: 38
+                                )
 
-                                Text(item.subscription.name)
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(.primary)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(item.subscription.name)
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(1)
+                                    HStack(spacing: 6) {
+                                        Text(tagText)
+                                            .font(.caption2.weight(.semibold))
+                                            .foregroundStyle(countdownColor(item.daysLeft))
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(countdownColor(item.daysLeft).opacity(0.14), in: Capsule())
+                                        Text(dateStr)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+
+                                Spacer(minLength: 6)
 
                                 Text(item.subscription.formattedNativePrice)
-                                    .font(.caption.weight(.semibold))
+                                    .font(.system(size: 15, weight: .bold, design: .rounded))
                                     .monospacedDigit()
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(.primary)
                             }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(.ultraThinMaterial, in: Capsule())
+                            .padding(.vertical, 9)
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+
+                        if index < items.count - 1 {
+                            Divider()
+                                .opacity(0.28)
+                                .padding(.leading, 49)
+                        }
                     }
                 }
             }
         }
-        .padding(14)
-        .liquidGlassCard(cornerRadius: 22)
+        .padding(16)
+        .liquidGlassCard(cornerRadius: 26)
     }
 
     // MARK: - Hero Totals (Monthly & Annual)
@@ -478,7 +537,12 @@ struct ContentView: View {
         let dateStr = "\(cal.component(.month, from: nextDate))月\(cal.component(.day, from: nextDate))日"
 
         return HStack(spacing: 12) {
-            AppSquircleBadge(text: sub.displayBadge, colorHex: sub.colorHex, size: 44)
+            SubscriptionIconView(
+                iconURL: sub.useLetterIcon ? nil : sub.iconURL,
+                fallbackText: sub.displayBadge,
+                fallbackColorHex: sub.colorHex,
+                size: 44
+            )
 
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {

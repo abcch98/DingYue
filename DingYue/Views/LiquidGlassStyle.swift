@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Luminous ambient backdrop behind Liquid Glass surfaces, automatically adapting to Light & Dark mode.
 struct AmbientLiquidBackground: View {
@@ -194,7 +195,7 @@ extension View {
     }
 }
 
-/// Crisp Apple Squircle App Icon badge.
+/// Crisp Apple Squircle App Icon badge (fallback when no App Store icon matches).
 struct AppSquircleBadge: View {
     let text: String
     let colorHex: String
@@ -214,5 +215,51 @@ struct AppSquircleBadge: View {
         }
         .frame(width: size, height: size)
         .shadow(color: Color(hex: colorHex).opacity(0.24), radius: 6, x: 0, y: 3)
+    }
+}
+
+/// Renders a matched App Store icon from memory/disk cache, falling back smoothly to AppSquircleBadge.
+struct SubscriptionIconView: View {
+    let iconURL: String?
+    let fallbackText: String
+    let fallbackColorHex: String
+    var size: CGFloat = 44
+
+    @State private var loadedImage: UIImage? = nil
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
+        ZStack {
+            if let image = loadedImage ?? cachedSyncImage {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: size, height: size)
+                    .clipShape(shape)
+                    .overlay {
+                        shape.strokeBorder(Color.white.opacity(0.28), lineWidth: 0.8)
+                    }
+                    .shadow(color: Color.black.opacity(0.14), radius: 6, x: 0, y: 3)
+            } else {
+                AppSquircleBadge(text: fallbackText, colorHex: fallbackColorHex, size: size)
+            }
+        }
+        .frame(width: size, height: size)
+        .task(id: iconURL) {
+            guard let url = iconURL, !url.isEmpty else {
+                loadedImage = nil
+                return
+            }
+            if let cached = AppIconImageCache.shared.cachedImage(for: url) {
+                loadedImage = cached
+                return
+            }
+            loadedImage = await AppIconImageCache.shared.loadImage(for: url)
+        }
+    }
+
+    private var cachedSyncImage: UIImage? {
+        guard let url = iconURL, !url.isEmpty else { return nil }
+        return AppIconImageCache.shared.cachedImage(for: url)
     }
 }

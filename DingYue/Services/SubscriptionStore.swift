@@ -31,6 +31,9 @@ final class SubscriptionStore: ObservableObject {
             saveSubscriptions()
         }
         syncNotifications()
+        Task {
+            await refreshMissingIcons()
+        }
     }
 
     var activeSubscriptions: [Subscription] {
@@ -83,13 +86,36 @@ final class SubscriptionStore: ObservableObject {
         subscriptions.insert(sub, at: 0)
         saveSubscriptions()
         syncNotifications()
+
+        if !sub.useLetterIcon && (sub.iconURL == nil || sub.iconURL?.isEmpty == true) {
+            Task {
+                await resolveIcon(for: sub.id, expectedName: sub.name)
+            }
+        }
     }
 
     func update(_ sub: Subscription) {
-        if let idx = subscriptions.firstIndex(where: { $0.id == sub.id }) {
-            subscriptions[idx] = sub
-            saveSubscriptions()
-            syncNotifications()
+        guard let idx = subscriptions.firstIndex(where: { $0.id == sub.id }) else { return }
+        let oldName = subscriptions[idx].name
+        let renamed = oldName.trimmingCharacters(in: .whitespacesAndNewlines)
+            .caseInsensitiveCompare(sub.name.trimmingCharacters(in: .whitespacesAndNewlines)) != .orderedSame
+
+        var updated = sub
+        if updated.useLetterIcon {
+            updated.iconURL = nil
+        } else if renamed && updated.iconURL == subscriptions[idx].iconURL {
+            // Name changed before live preview updated icon; clear stale icon and re-match automatically.
+            updated.iconURL = nil
+        }
+
+        subscriptions[idx] = updated
+        saveSubscriptions()
+        syncNotifications()
+
+        if !updated.useLetterIcon && (updated.iconURL == nil || updated.iconURL?.isEmpty == true) {
+            Task {
+                await resolveIcon(for: updated.id, expectedName: updated.name)
+            }
         }
     }
 
@@ -109,6 +135,30 @@ final class SubscriptionStore: ObservableObject {
         subscriptions = Self.sampleSubscriptions()
         saveSubscriptions()
         syncNotifications()
+        Task {
+            await refreshMissingIcons()
+        }
+    }
+
+    func refreshMissingIcons() async {
+        let targets = subscriptions.filter { !$0.useLetterIcon && ($0.iconURL == nil || $0.iconURL?.isEmpty == true) }
+        for sub in targets {
+            await resolveIcon(for: sub.id, expectedName: sub.name)
+        }
+    }
+
+    private func resolveIcon(for id: UUID, expectedName: String) async {
+        let matched = await AppIconMatcher.shared.matchIcon(for: expectedName)
+        guard let idx = subscriptions.firstIndex(where: { $0.id == id }),
+              subscriptions[idx].name == expectedName,
+              !subscriptions[idx].useLetterIcon else {
+            return
+        }
+        let newURL = matched?.iconURL
+        if subscriptions[idx].iconURL != newURL {
+            subscriptions[idx].iconURL = newURL
+            saveSubscriptions()
+        }
     }
 
     func syncNotifications() {

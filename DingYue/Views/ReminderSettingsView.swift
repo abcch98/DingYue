@@ -10,6 +10,9 @@ struct ReminderSettingsView: View {
     @State private var prefs: ReminderPreferences = ReminderPreferences()
     @State private var notifyTime: Date = Date()
     @State private var testSentHint = false
+    @State private var showingFeedbackAlert = false
+    @State private var feedbackAlertMessage = ""
+    @State private var exportedICSURL: URL? = nil
 
     var body: some View {
         NavigationStack {
@@ -27,16 +30,41 @@ struct ReminderSettingsView: View {
                         statusBadge
                     }
 
+                    if notifications.isRunningInLiveContainer && notifications.authorizationStatus != .authorized {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Label("检测到正在 LiveContainer 中运行", systemImage: "exclamationmark.triangle.fill")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.orange)
+                            Text("LiveContainer 默认会拦截子 App 通知弹窗。请返回 LiveContainer 长按「订阅」→「设置」→ 开启「Fix File Picker & Local Notification」，并在 iPhone 系统设置中允许 LiveContainer 通知，重启本 App 即可生效。")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.vertical, 4)
+                    }
+
                     if notifications.authorizationStatus == .notDetermined {
-                        Button("立即开启 iOS 系统通知") {
+                        Button {
                             Task {
-                                let granted = await notifications.requestPermission()
+                                let granted = await notifications.requestPermission(userInitiated: true)
                                 if granted {
                                     store.syncNotifications()
                                 }
+                                if let msg = notifications.lastFeedbackMessage {
+                                    feedbackAlertMessage = msg
+                                    showingFeedbackAlert = true
+                                }
+                            }
+                        } label: {
+                            HStack {
+                                Text(notifications.isRequestingPermission ? "正在请求系统权限..." : "立即开启 iOS 系统通知")
+                                    .fontWeight(.semibold)
+                                Spacer()
+                                if notifications.isRequestingPermission {
+                                    ProgressView()
+                                }
                             }
                         }
-                        .fontWeight(.semibold)
+                        .disabled(notifications.isRequestingPermission)
                     } else if notifications.authorizationStatus == .denied {
                         Button("前往系统设置开启通知") {
                             if let url = URL(string: UIApplication.openSettingsURLString) {
@@ -47,11 +75,13 @@ struct ReminderSettingsView: View {
 
                     Button {
                         Task {
-                            if notifications.authorizationStatus == .notDetermined {
-                                _ = await notifications.requestPermission()
+                            let ok = await notifications.sendTestNotification()
+                            if ok {
+                                testSentHint = true
+                            } else if let msg = notifications.lastFeedbackMessage {
+                                feedbackAlertMessage = msg
+                                showingFeedbackAlert = true
                             }
-                            notifications.sendTestNotification()
-                            testSentHint = true
                         }
                     } label: {
                         HStack {
@@ -65,9 +95,26 @@ struct ReminderSettingsView: View {
                         }
                     }
                 } header: {
-                    Text("iOS 本地推送（支持免费 Apple ID 自签）")
+                    Text("iOS 本地推送")
                 } footer: {
-                    Text("使用系统本地定时通知，无需联网或付费开发者账号，关闭 App 后依然会在锁屏准时推送。当前已排程 \(notifications.scheduledCount) 条提醒。")
+                    Text("当前已排程 \(notifications.scheduledCount) 条本地定时提醒。")
+                }
+
+                // 100% LiveContainer-proof Apple Calendar Alarm Export
+                Section {
+                    if let fileURL = exportedICSURL {
+                        ShareLink(item: fileURL) {
+                            Label("一键导入苹果系统日历提醒 (.ics)", systemImage: "calendar.badge.plus")
+                                .fontWeight(.semibold)
+                        }
+                    } else {
+                        Label("暂无开启提醒的订阅可导出", systemImage: "calendar")
+                            .foregroundStyle(.secondary)
+                    }
+                } header: {
+                    Text("LiveContainer 免配置方案（推荐）")
+                } footer: {
+                    Text("点击后选择「日历 → 全部添加」，直接由 iPhone 系统日历在提前 3 天、提前 1 天及扣费当天准时锁屏推送，完全不受 LiveContainer 或 7 天续签限制。")
                 }
 
                 Section("提醒时间节点") {
@@ -88,9 +135,10 @@ struct ReminderSettingsView: View {
                     } else {
                         ForEach(upcoming, id: \.subscription.id) { item in
                             HStack(spacing: 12) {
-                                AppSquircleBadge(
-                                    text: item.subscription.displayBadge,
-                                    colorHex: item.subscription.colorHex,
+                                SubscriptionIconView(
+                                    iconURL: item.subscription.useLetterIcon ? nil : item.subscription.iconURL,
+                                    fallbackText: item.subscription.displayBadge,
+                                    fallbackColorHex: item.subscription.colorHex,
                                     size: 36
                                 )
                                 VStack(alignment: .leading, spacing: 2) {
@@ -120,16 +168,28 @@ struct ReminderSettingsView: View {
                     .fontWeight(.semibold)
                 }
             }
+            .alert("通知权限提示", isPresented: $showingFeedbackAlert) {
+                Button("知道了", role: .cancel) {}
+            } message: {
+                Text(feedbackAlertMessage)
+            }
             .onAppear {
                 prefs = store.reminderPrefs
                 var comps = Calendar.current.dateComponents([.year, .month, .day], from: Date())
                 comps.hour = prefs.notifyHour
                 comps.minute = prefs.notifyMinute
                 notifyTime = Calendar.current.date(from: comps) ?? Date()
+                refreshExportICS()
                 Task { await notifications.refreshAuthorizationStatus() }
             }
-            .onChange(of: prefs) { _, _ in applyChanges() }
-            .onChange(of: notifyTime) { _, _ in applyChanges() }
+            .onChange(of: prefs) { _, _ in
+                applyChanges()
+                refreshExportICS()
+            }
+            .onChange(of: notifyTime) { _, _ in
+                applyChanges()
+                refreshExportICS()
+            }
         }
     }
 
@@ -140,6 +200,10 @@ struct ReminderSettingsView: View {
         store.updatePreferences(prefs)
     }
 
+    private func refreshExportICS() {
+        exportedICSURL = notifications.exportCalendarICS(for: store.subscriptions, preferences: prefs)
+    }
+
     private var statusDescription: String {
         switch notifications.authorizationStatus {
         case .authorized, .provisional, .ephemeral:
@@ -147,7 +211,9 @@ struct ReminderSettingsView: View {
         case .denied:
             return "已被系统关闭，请前往 iPhone 设置中开启"
         default:
-            return "尚未授权，点击下方按钮开启推送"
+            return notifications.isRunningInLiveContainer
+                ? "LiveContainer 需开启本地通知修复，或使用下方日历提醒"
+                : "尚未授权，点击下方按钮开启推送"
         }
     }
 
