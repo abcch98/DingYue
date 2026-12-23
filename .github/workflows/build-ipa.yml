@@ -5,6 +5,9 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-ipa:
     runs-on: macos-latest
@@ -49,3 +52,15 @@ jobs:
           name: DingYue-unsigned-ipa
           path: DingYue-unsigned.ipa
           retention-days: 30
+
+      - name: Attach IPA to GitHub Release v1.0.0
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view v1.0.0 >/dev/null 2>&1; then
+            gh release upload v1.0.0 DingYue-unsigned.ipa --clobber
+          else
+            gh release create v1.0.0 DingYue-unsigned.ipa \
+              --title "订阅 v1.0.0 (苹果自签版)" \
+              --notes "「订阅」苹果液态玻璃风格原生 iOS App（未签名 .ipa），可直接下载并用 AltStore / SideStore / Sideloadly / 轻松签 / 全能签 / TrollStore 自签安装。"
+          fi
