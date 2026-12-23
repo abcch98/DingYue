@@ -102,6 +102,7 @@ struct Subscription: Identifiable, Codable, Equatable {
     var cycle: BillingCycle = .monthly
     var billingDate: Date
     var category: SubscriptionCategory = .media
+    var customCategoryName: String = ""
     var colorHex: String = "#007AFF"
     var badge: String = ""
     var iconURL: String? = nil
@@ -111,7 +112,7 @@ struct Subscription: Identifiable, Codable, Equatable {
     var remindEnabled: Bool = true
 
     enum CodingKeys: String, CodingKey {
-        case id, name, price, currency, cycle, billingDate, category
+        case id, name, price, currency, cycle, billingDate, category, customCategoryName
         case colorHex, badge, iconURL, useLetterIcon, note, isActive, remindEnabled
     }
 
@@ -123,6 +124,7 @@ struct Subscription: Identifiable, Codable, Equatable {
         cycle: BillingCycle = .monthly,
         billingDate: Date,
         category: SubscriptionCategory = .media,
+        customCategoryName: String = "",
         colorHex: String = "#007AFF",
         badge: String = "",
         iconURL: String? = nil,
@@ -138,6 +140,7 @@ struct Subscription: Identifiable, Codable, Equatable {
         self.cycle = cycle
         self.billingDate = billingDate
         self.category = category
+        self.customCategoryName = customCategoryName
         self.colorHex = colorHex
         self.badge = badge
         self.iconURL = iconURL
@@ -156,6 +159,7 @@ struct Subscription: Identifiable, Codable, Equatable {
         cycle = try c.decodeIfPresent(BillingCycle.self, forKey: .cycle) ?? .monthly
         billingDate = try c.decode(Date.self, forKey: .billingDate)
         category = try c.decodeIfPresent(SubscriptionCategory.self, forKey: .category) ?? .other
+        customCategoryName = try c.decodeIfPresent(String.self, forKey: .customCategoryName) ?? ""
         colorHex = try c.decodeIfPresent(String.self, forKey: .colorHex) ?? "#007AFF"
         badge = try c.decodeIfPresent(String.self, forKey: .badge) ?? ""
         iconURL = try c.decodeIfPresent(String.self, forKey: .iconURL)
@@ -163,6 +167,14 @@ struct Subscription: Identifiable, Codable, Equatable {
         note = try c.decodeIfPresent(String.self, forKey: .note) ?? ""
         isActive = try c.decodeIfPresent(Bool.self, forKey: .isActive) ?? true
         remindEnabled = try c.decodeIfPresent(Bool.self, forKey: .remindEnabled) ?? true
+    }
+
+    var displayCategory: String {
+        if category == .other {
+            let trimmed = customCategoryName.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? SubscriptionCategory.other.rawValue : trimmed
+        }
+        return category.rawValue
     }
 
     var amountCNY: Double {

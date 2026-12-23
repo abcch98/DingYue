@@ -12,6 +12,8 @@ struct AddEditSubscriptionView: View {
     @State private var cycle: BillingCycle = .monthly
     @State private var billingDate: Date = Date()
     @State private var category: SubscriptionCategory = .media
+    @State private var customCategoryName: String = ""
+    @FocusState private var isCustomCategoryFocused: Bool
     @State private var colorHex: String = "#007AFF"
     @State private var badge: String = ""
     @State private var note: String = ""
@@ -166,6 +168,22 @@ struct AddEditSubscriptionView: View {
                             Text(item.rawValue).tag(item)
                         }
                     }
+                    .onChange(of: category) { _, newCategory in
+                        if newCategory == .other {
+                            isCustomCategoryFocused = true
+                        }
+                    }
+
+                    if category == .other {
+                        HStack {
+                            Text("自定义分类")
+                            Spacer()
+                            TextField("输入分类名（如 游戏、学习）", text: $customCategoryName)
+                                .multilineTextAlignment(.trailing)
+                                .focused($isCustomCategoryFocused)
+                                .frame(maxWidth: 190)
+                        }
+                    }
 
                     TextField("备注（可选，如 200GB / App Store）", text: $note)
                 } header: {
@@ -258,6 +276,7 @@ struct AddEditSubscriptionView: View {
                     cycle = sub.cycle
                     billingDate = sub.billingDate
                     category = sub.category
+                    customCategoryName = sub.customCategoryName
                     colorHex = sub.colorHex
                     badge = sub.badge
                     note = sub.note
@@ -351,6 +370,7 @@ struct AddEditSubscriptionView: View {
         currency = preset.currency
         cycle = preset.cycle
         category = preset.category
+        customCategoryName = ""
         colorHex = preset.colorHex
         badge = preset.badge
         note = preset.note
@@ -370,6 +390,10 @@ struct AddEditSubscriptionView: View {
             return nil
         }()
 
+        let savedCustomCategory = category == .other
+            ? customCategoryName.trimmingCharacters(in: .whitespacesAndNewlines)
+            : ""
+
         var sub = Subscription(
             id: editing?.id ?? UUID(),
             name: trimmed,
@@ -378,6 +402,7 @@ struct AddEditSubscriptionView: View {
             cycle: cycle,
             billingDate: billingDate,
             category: category,
+            customCategoryName: savedCustomCategory,
             colorHex: colorHex,
             badge: badge,
             iconURL: resolvedIconURL,
